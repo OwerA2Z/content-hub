@@ -193,13 +193,44 @@ DELETE /api/v1/admin/tokens/:id
 后台登录后执行：
 
 ```text
-POST /api/v1/articles/:id/wechat/draft
-POST /api/v1/articles/:id/wechat/publish
-POST /api/v1/articles/:id/wechat/retry
+POST   /api/v1/articles/:id/wechat/draft
+POST   /api/v1/articles/:id/wechat/publish
+POST   /api/v1/articles/:id/wechat/retry
+DELETE /api/v1/articles/:id/wechat/drafts/:operationId
 ```
 
 接口立即返回 operation ID，使用 `GET /api/v1/operations/:id` 查询结果。发布需要先获得草稿 ID，并且公众号具备发布权限。
 创建真实微信公众号草稿时，文章必须提供有效的 `coverAssetId`，或 `coverUrl` / `images[0]`（本站素材地址或公网 HTTP(S) 地址）。正文图片先转存到微信，仅支持 JPG/PNG 且单张小于 1MB；下载、格式或微信接口错误会使任务失败。缺少凭证时不生成模拟成功结果。
+
+### 删除微信草稿（仅授权 Token）
+
+外部系统可凭显式授予 `wechat:draft_delete` 权限的 Bearer Token 同步删除指定文章最新成功的微信草稿（不可撤销）：
+
+```bash
+curl -X DELETE http://localhost:3000/api/v1/articles/<ARTICLE_ID>/wechat/drafts/<OPERATION_ID> \
+  -H 'Authorization: Bearer <TOKEN_WITH_wechat:draft_delete>'
+```
+
+调用与边界说明：
+
+- 仅接受标准 `Authorization: Bearer <TOKEN>` 凭证，不接受裸 Authorization 值，也不提供管理员 Cookie 兜底。
+- 权限 `wechat:draft_delete` 默认不授予新建 Token、历史 Token 或默认静态 Token；该权限不隐含创建、查询（`operations:read`）或发布权限。
+- 路径参数 `:operationId` 是创建微信草稿的**操作任务 ID**（来自手动创建 `POST /api/v1/articles/:id/wechat/draft` 的 `data.id`，或入库自动草稿的 `autoDraft.operationId`），**不等于微信公众号草稿 `media_id`**。
+- 仅允许删除该文章最新一次成功创建的微信草稿，且文章须处于 `draft_ready`、未发布、未归档、无进行中的微信操作。
+- 删除成功后返回 `200` 与 `{ "data": { "deleted": true } }`，文章状态回退为 `uploaded`，保留本地文章正文、素材及历史创建记录，不将历史旧稿恢复为当前草稿。
+
+常见错误响应（沿用 `{ "error": { "code", "message", "details?" } }`）：
+
+| HTTP | code | 说明 |
+| --- | --- | --- |
+| `400` | `INVALID_DRAFT_TARGET` | 文章 ID 或创建任务 ID 非合法 UUID |
+| `401` | `INSUFFICIENT_SCOPE` | 缺少、无效、已撤销或未授予 `wechat:draft_delete` 权限的 Bearer Token（提示：`需要权限：wechat:draft_delete`） |
+| `403` | `CHANNEL_CAPABILITY_UNAVAILABLE` | 公众号未配置可用草稿能力 |
+| `404` | `DRAFT_NOT_FOUND` | 文章不存在、无匹配微信草稿任务、任务不属于该文章或任务非成功草稿 |
+| `409` | `DRAFT_CONFLICT` | 非最新成功草稿、文章状态不允许（如已发布/已归档/已回退/同步失败）、存在进行中操作或并发冲突 |
+| `502` | `WECHAT_DRAFT_DELETE_FAILED` | 微信公众号明确拒绝删除（含远端已不存在），仅返回数字错误码 `details.errcode`，不回显敏感原始响应 |
+| `503` | `WECHAT_CONFIG_UNAVAILABLE` | 公众号配置无法读取或无法解密 |
+| `503` | `DRAFT_DELETE_UNCONFIRMED` | 微信超时、响应不完整或远端已删除但本地状态提交未确认；请先核对微信草稿箱与本地状态，禁止自动重试 |
 
 本站素材图片支持 `/media/assets/{id}/content` 或与 `PUBLIC_BASE_URL` 同源的绝对地址，正文及封面均检查素材存在且 active 后读取本地文件，不进行 HTTP 下载；其他相对或无效地址返回中文错误。正文按魔数识别 JPEG/PNG，封面还支持 GIF/WebP；响应头缺失或为 `application/octet-stream` 不影响合法图片上传，非法魔数被拒绝。封面最大 10MB。
 

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { downloadPublicImage, WechatProvider } from "../src/server/channels/wechat";
+import { downloadPublicImage, WechatApiError, WechatProvider, WechatUncertainResponseError } from "../src/server/channels/wechat";
 import { wechatSettings } from "../src/server/wechat-settings";
 import { mkdtemp, writeFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -180,6 +180,61 @@ describe("WechatProvider", () => {
     article.content = "<p>正文</p>";
     await expect(provider.createDraft(article)).rejects.toThrow("有效的 JPG/PNG/GIF/WebP");
     expect(fetcher).not.toHaveBeenCalled();
+  });
+
+  it("deleteDraft 无凭证拒绝且不发起外呼；成功需 HTTP 200 且 errcode 严格为 0", async () => {
+    const fetcher = vi.fn<typeof fetch>();
+    vi.stubGlobal("fetch", fetcher);
+    await expect(new WechatProvider().deleteDraft("media-1")).rejects.toThrow("未配置");
+    expect(fetcher).not.toHaveBeenCalled();
+
+    fetcher.mockImplementation(async (input) => {
+      const url = new URL(String(input));
+      if (url.pathname.endsWith("/token")) return Response.json({ access_token: "del-token", expires_in: 7200 });
+      if (url.pathname.endsWith("/draft/delete")) return Response.json({ errcode: 0, errmsg: "ok" });
+      return Response.json({ errcode: 99999 });
+    });
+    const provider = new WechatProvider(undefined, { appId: "wx-del-ok", appSecret: "sec-del-ok" });
+    await expect(provider.deleteDraft("media-target-1")).resolves.toBeUndefined();
+    const deleteCalls = fetcher.mock.calls.filter(([url]) => String(url).includes("/cgi-bin/draft/delete"));
+    expect(deleteCalls).toHaveLength(1);
+    expect(deleteCalls[0][1]?.method).toBe("POST");
+    expect(JSON.parse(String(deleteCalls[0][1]?.body))).toEqual({ media_id: "media-target-1" });
+    expect(new URL(String(deleteCalls[0][0])).searchParams.get("access_token")).toBe("del-token");
+  });
+
+  it("deleteDraft 严格区分非零 errcode、缺失 errcode 与超时", async () => {
+    const fetcher = vi.fn<typeof fetch>();
+    vi.stubGlobal("fetch", fetcher);
+    const provider = new WechatProvider(undefined, { appId: "wx-del-err", appSecret: "sec-del-err" }, 80);
+
+    // 微信非零错误码：抛 WechatApiError 且不泄露原始 errmsg
+    fetcher.mockImplementation(async (input) => {
+      const path = new URL(String(input)).pathname;
+      if (path.endsWith("/token")) return Response.json({ access_token: "err-token", expires_in: 7200 });
+      return Response.json({ errcode: 40007, errmsg: "invalid media_id secret-leak" });
+    });
+    const apiErr = await provider.deleteDraft("media-bad").catch((e) => e);
+    expect(apiErr).toBeInstanceOf(WechatApiError);
+    expect(apiErr.code).toBe(40007);
+    expect(apiErr.message).not.toContain("secret-leak");
+
+    // 缺 errcode 或字符串 "0" 均视为未确认响应
+    for (const payload of [{}, { errmsg: "ok" }, { errcode: "0" }]) {
+      fetcher.mockImplementation(async (input) => {
+        const path = new URL(String(input)).pathname;
+        if (path.endsWith("/token")) return Response.json({ access_token: "err-token", expires_in: 7200 });
+        return Response.json(payload);
+      });
+      await expect(provider.deleteDraft("media-missing-code")).rejects.toBeInstanceOf(WechatUncertainResponseError);
+    }
+
+    // 超时受总等待时间限制
+    const slowProvider = new WechatProvider(undefined, { appId: "wx-del-slow", appSecret: "sec-del-slow" }, 50);
+    fetcher.mockImplementation((_input, init) => new Promise((_resolve, reject) => {
+      init?.signal?.addEventListener("abort", () => reject(init.signal?.reason ?? new Error("aborted")));
+    }));
+    await expect(slowProvider.deleteDraft("media-slow")).rejects.toThrow();
   });
 
 });

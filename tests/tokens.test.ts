@@ -1,7 +1,34 @@
 import { describe, expect, it } from "vitest";
 import { MemoryTokenStore } from "../src/server/tokens";
+import { TOKEN_SCOPES, TOKEN_SCOPE_LABELS } from "../src/shared/scopes";
 
 describe("Token 权限管理", () => {
+  it("支持 wechat:draft_delete 独立授权、撤权且不隐含其他权限", async () => {
+    expect(TOKEN_SCOPES).toContain("wechat:draft_delete");
+    expect(TOKEN_SCOPES).toHaveLength(16);
+    expect(TOKEN_SCOPE_LABELS["wechat:draft_delete"]).toBe("删除微信草稿");
+
+    const store = new MemoryTokenStore();
+    const deleteOnly = await store.create("仅删草稿", ["wechat:draft_delete"]);
+    const legacyDraft = await store.create("仅建草稿", ["wechat:draft"]);
+
+    expect(await store.verify(deleteOnly.secret, ["wechat:draft_delete"])).toBe(true);
+    expect(await store.verify(deleteOnly.secret, ["wechat:draft"])).toBe(false);
+    expect(await store.verify(deleteOnly.secret, ["wechat:publish"])).toBe(false);
+    expect(await store.verify(deleteOnly.secret, ["operations:read"])).toBe(false);
+    expect(await store.verify(legacyDraft.secret, ["wechat:draft_delete"])).toBe(false);
+
+    // 撤掉删除权限后立即生效
+    const removed = await store.updateScopes(deleteOnly.info.id, ["articles:read"]);
+    expect(removed?.scopes).toEqual(["articles:read"]);
+    expect(await store.verify(deleteOnly.secret, ["wechat:draft_delete"])).toBe(false);
+
+    // 编辑回全量 16 项权限成功
+    const all = await store.updateScopes(deleteOnly.info.id, TOKEN_SCOPES);
+    expect(all?.scopes).toEqual([...TOKEN_SCOPES]);
+    expect(await store.verify(deleteOnly.secret, ["wechat:draft_delete"])).toBe(true);
+  });
+
   it("生成的 token 按 scope 校验权限，撤销后立即失效", async () => {
     const store = new MemoryTokenStore();
     const created = await store.create("AI读取", ["articles:read", "dedup:check"]);

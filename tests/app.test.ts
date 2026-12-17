@@ -39,6 +39,20 @@ describe("HTTP API", () => {
     expect(created.status).toBe(201);
     const { data } = await created.json() as { data: { info: { id: string; scopes: string[] } } };
     expect(data.info.scopes).toEqual([...TOKEN_SCOPES]);
+    expect(data.info.scopes).toHaveLength(16);
+    expect(data.info.scopes).toContain("wechat:draft_delete");
+    // 提交空、未知、超长权限均不得写入
+    const invalidBodies = [
+      { name: "空权限", scopes: [] },
+      { name: "未知权限", scopes: ["wechat:unknown"] },
+      { name: "超长权限", scopes: [...TOKEN_SCOPES, "articles:read"] },
+    ];
+    for (const invalidBody of invalidBodies) {
+      const badCreate = await fetch(`${url}/api/v1/admin/tokens`, { method: "POST", headers, body: JSON.stringify(invalidBody) });
+      expect(badCreate.status).toBeGreaterThanOrEqual(400);
+      const badUpdate = await fetch(`${url}/api/v1/admin/tokens/${data.info.id}`, { method: "PATCH", headers, body: JSON.stringify({ scopes: invalidBody.scopes }) });
+      expect(badUpdate.status).toBeGreaterThanOrEqual(400);
+    }
     const updated = await fetch(`${url}/api/v1/admin/tokens/${data.info.id}`, {
       method: "PATCH", headers, body: JSON.stringify({ scopes: TOKEN_SCOPES }),
     });

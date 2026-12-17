@@ -15,7 +15,7 @@ function setup(autoDraft: boolean, configured = true) {
   vi.spyOn(wechatSettings, "options").mockResolvedValue({ autoDraft });
   vi.spyOn(wechatProvider, "getCapabilities").mockResolvedValue({ provider: "wechat", draft: configured, publish: false, reason: configured ? undefined : "公众号未配置" });
   vi.spyOn(wechatProvider, "createDraft").mockResolvedValue({ externalId: "mock-draft" });
-  return { audit: vi.spyOn(repository, "recordAudit"), operations: vi.spyOn(repository, "createOperation") };
+  return { audit: vi.spyOn(repository, "recordAudit"), operations: vi.spyOn(repository, "createOrGetPendingOperation") };
 }
 
 describe("新文章自动草稿", () => {

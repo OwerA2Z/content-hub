@@ -3,7 +3,7 @@ import { wechatProvider } from "../channels/wechat";
 import { candidatePoolStore } from "../candidate-pools";
 
 /** 只提取允许记录的标量字段，避免序列化 stack、请求体或渠道原始响应。 */
-function describeError(error: unknown) {
+export function describeError(error: unknown) {
   const source: Record<string, unknown> = error !== null && typeof error === "object" ? error as Record<string, unknown> : {};
   // 先脱敏再截断，防止截断把查询参数切成无法识别的凭证片段。
   const sanitize = (value: string) => value.replace(/(\b(?:access_token|secret|appsecret)=)[^&#\s"'<>]*/gi, "$1***").slice(0, 300);

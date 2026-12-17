@@ -14,16 +14,37 @@ export interface ChannelResult { externalId: string; }
 export interface ChannelProvider {
   getCapabilities(): Promise<ChannelCapabilities>;
   createDraft(article: Article): Promise<ChannelResult>;
+  deleteDraft(draftId: string): Promise<void>;
   publish(article: Article, draftId?: string): Promise<ChannelResult>;
   getPublishStatus(publishId: string): Promise<"pending" | "succeeded" | "failed">;
 }
 
 export class WechatApiError extends Error {
-  constructor(public readonly code: number, message: string) {
+  constructor(public readonly code: number, message: string, public readonly fromWechatErrcode = true) {
     super(message);
     this.name = "WechatApiError";
     this.message = `${message}（微信错误码：${code}）`;
   }
+}
+
+export class WechatUncertainResponseError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "WechatUncertainResponseError";
+  }
+}
+
+const DELETE_DRAFT_TOTAL_TIMEOUT_MS = 15_000;
+
+function withTimeout<T>(promise: Promise<T>, timeoutMs: number, createTimeoutError: () => Error): Promise<T> {
+  if (timeoutMs <= 0) return Promise.reject(createTimeoutError());
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => reject(createTimeoutError()), timeoutMs);
+    promise.then(
+      (value) => { clearTimeout(timer); resolve(value); },
+      (error) => { clearTimeout(timer); reject(error); },
+    );
+  });
 }
 
 // 快照实例与单例共享缓存和进行中的请求，凭证不同绝不复用 token。
@@ -32,7 +53,11 @@ const tokenRequests = new Map<string, Promise<string>>();
 
 /** 从有效配置读取凭证；凭证变化后不复用旧公众号的 token。 */
 export class WechatProvider implements ChannelProvider {
-  constructor(private readonly downloadImage = downloadPublicImage, private readonly credentialsSnapshot?: WechatCredentials) {}
+  constructor(
+    private readonly downloadImage = downloadPublicImage,
+    private readonly credentialsSnapshot?: WechatCredentials,
+    private readonly deleteDraftTimeoutMs = DELETE_DRAFT_TOTAL_TIMEOUT_MS,
+  ) {}
 
   async getCapabilities(): Promise<ChannelCapabilities> {
     let credentials: WechatCredentials;
@@ -65,6 +90,30 @@ export class WechatProvider implements ChannelProvider {
     });
     if (!response.media_id) throw new Error("微信公众号未返回草稿 media_id");
     return { externalId: response.media_id };
+  }
+
+  async deleteDraft(draftId: string): Promise<void> {
+    const mediaId = draftId.trim();
+    if (!mediaId) throw new Error("缺少要删除的微信草稿 media_id");
+    const credentials = this.credentialsSnapshot ?? await wechatSettings.credentials();
+    if (!credentials.appId || !credentials.appSecret) throw new Error("未配置微信公众号凭证，无法删除草稿");
+    if (!this.credentialsSnapshot) return new WechatProvider(this.downloadImage, credentials, this.deleteDraftTimeoutMs).deleteDraft(mediaId);
+    const deadline = Date.now() + this.deleteDraftTimeoutMs;
+    const accessToken = await withTimeout(
+      this.getAccessToken(),
+      deadline - Date.now(),
+      () => new WechatUncertainResponseError("获取微信公众号凭证超时"),
+    );
+    const remaining = deadline - Date.now();
+    if (remaining <= 0) throw new WechatUncertainResponseError("微信公众号删除草稿超时");
+    await this.call<{ errcode: 0 }>("/cgi-bin/draft/delete", {
+      method: "POST",
+      body: JSON.stringify({ media_id: mediaId }),
+    }, {
+      accessToken,
+      signal: AbortSignal.timeout(remaining),
+      strictZeroErrcode: true,
+    });
   }
 
   async publish(_article: Article, draftId?: string): Promise<ChannelResult> {
@@ -108,7 +157,10 @@ export class WechatProvider implements ChannelProvider {
       url.searchParams.set("secret", credentials.appSecret);
       const response = await fetch(url, { signal: AbortSignal.timeout(10_000) });
       const body = await response.json() as { access_token?: string; expires_in?: number; errcode?: number };
-      if (!response.ok || !body.access_token) throw new WechatApiError(body.errcode ?? response.status, "获取微信公众号 access_token 失败");
+      if (!response.ok || !body.access_token) {
+        const hasWechatErrcode = typeof body.errcode === "number" && Number.isFinite(body.errcode) && body.errcode !== 0;
+        throw new WechatApiError(hasWechatErrcode ? body.errcode! : response.status, "获取微信公众号 access_token 失败", hasWechatErrcode);
+      }
       tokenCache.set(key, { value: body.access_token, expiresAt: Date.now() + (body.expires_in ?? 7_200) * 1_000 });
       return body.access_token;
     })();
@@ -117,10 +169,30 @@ export class WechatProvider implements ChannelProvider {
     finally { tokenRequests.delete(key); }
   }
 
-  private async call<T>(path: string, init: RequestInit): Promise<T> {
+  private async call<T>(
+    path: string,
+    init: RequestInit,
+    options?: { accessToken?: string; signal?: AbortSignal; strictZeroErrcode?: boolean },
+  ): Promise<T> {
     const url = new URL(path, config.WECHAT_API_BASE_URL);
-    url.searchParams.set("access_token", await this.getAccessToken());
-    const response = await fetch(url, { ...init, headers: { "Content-Type": "application/json", ...(init.headers ?? {}) }, signal: AbortSignal.timeout(15_000) });
+    url.searchParams.set("access_token", options?.accessToken ?? await this.getAccessToken());
+    const response = await fetch(url, {
+      ...init,
+      headers: { "Content-Type": "application/json", ...(init.headers ?? {}) },
+      signal: options?.signal ?? AbortSignal.timeout(15_000),
+    });
+    if (options?.strictZeroErrcode) {
+      let body: unknown;
+      try { body = await response.json(); }
+      catch { throw new WechatUncertainResponseError("微信公众号响应不完整"); }
+      const record = body !== null && typeof body === "object" ? body as { errcode?: unknown } : undefined;
+      if (record && typeof record.errcode === "number" && Number.isFinite(record.errcode) && record.errcode !== 0) {
+        throw new WechatApiError(record.errcode, "微信公众号删除草稿失败", true);
+      }
+      if (!response.ok) throw new WechatUncertainResponseError("微信公众号响应异常");
+      if (!record || record.errcode !== 0) throw new WechatUncertainResponseError("微信公众号未返回明确删除结果");
+      return body as T;
+    }
     const body = await response.json() as T & { errcode?: number; errmsg?: string };
     if (!response.ok || body.errcode) throw new WechatApiError(body.errcode ?? response.status, "微信公众号接口调用失败");
     return body;

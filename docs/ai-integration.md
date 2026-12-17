@@ -44,7 +44,10 @@ Content-Type: application/json
 | `recommendations:read` | 读取每日候选池和推荐排序 | `GET /candidate-pools/daily` |
 | `media:read` | AI 读取和预览图片素材 | `GET /media/assets`、`GET /media/assets/:id/content` |
 | `media:write` | AI 上传和编辑图片素材 | `POST/PATCH /media/assets` |
+| `wechat:draft_delete` | 删除文章最新成功的微信草稿（最小权限，不隐含创建、查询或发布权） | `DELETE /articles/:id/wechat/drafts/:operationId` |
 | 按需组合 | 外部内容管道和后台查询 | `/articles/upload`、文章查询和内容规划查询 |
+
+删除微信草稿时需同时提供文章 ID 与创建草稿的操作任务 ID（`operationId`）：手动触发来自 `POST /api/v1/articles/:id/wechat/draft` 的 `data.id`，自动草稿来自文章入库响应的 `autoDraft.operationId`。注意 `operationId` **不等于**微信草稿 `media_id`；若需要通过 `GET /api/v1/operations/:id` 轮询或查询任务结果，需额外授予 `operations:read` 权限。
 
 Token 明文只在创建时返回一次，数据库只保存 hash。生产环境不要把 Token 写入代码仓库、提示词或日志。
 

@@ -549,6 +549,9 @@ class SyncTests(unittest.TestCase):
         for text in ["/Users/name/file", ".trellis/tasks/x", "docs/private.md",KEY,"X-Redmine-API-Key: value"]:
             with self.assertRaises(SyncError):self.sync.ensure_issue(5,TASK,dict(self.fields,description=text),True)
         self.assertFalse(self.api.writes())
+
+    def test_redmine_repository_source_and_commit_refs_are_allowed(self):
+        validate_text("### 代码库关联\n\n- commit:c8318d7f\n- source:docs/api.md@c8318d7f", KEY)
     def test_url_and_task_identity_validation(self):
         for url in ["http://example.test","https://user:pass@example.test","https://example.test/?key=x"]:
             with self.assertRaises(SyncError):Client(url,KEY)

@@ -9,7 +9,7 @@
 - **执行铁律**：
   1. 统一调用 `.trellis/scripts/redmine_sync.py`（全局 `--repo` 如传入须放子命令之前），不临时拼 `urllib` 脚本；写后必回读（`inspect-issue --journal-formats --visible-event-keys`）。
   2. 正文与跟帖用 Markdown（`###` 标题，禁 `h3.` Textile），不写入本地绝对路径、凭据、`event_key` 等同步元数据或 AI 留痕过程说明；不覆盖他人状态/负责人，不擅自关闭或重开已关闭问题。
-  3. 建单显式提供 `start_date`、`due_date`、`done_ratio`；脚本不支持状态流转时如实报告实际状态。代码引用须指向具体分支/提交文件路径（`https://github.com/OwerA2Z/content-hub/blob/<ref>/<file_path>`），不用裸 `/commit/<sha>`，commit SHA 用行内代码标注。
+  3. 建单显式提供 `start_date`、`due_date`、`done_ratio`；脚本不支持状态流转时如实报告实际状态。本项目已关联 Redmine 代码库：已建单任务的 Git commit message 统一附 `refs #<issue_id>` 自动关联版本（禁 `fixes/closes` 自动关单），交付跟帖同时用 Redmine 原生引用 `commit:<sha>` 与 `source:<file_path>@<sha>`（勿放进反引号）关联提交和关键文件；外部 GitHub 链接须指向 `https://github.com/OwerA2Z/content-hub/blob/<ref>/<file_path>`，不用裸 `/commit/<sha>`。
 - 完整命令、Wiki 分工、排版模板与失败恢复细则见 **[.trellis/redmine-sync.md](.trellis/redmine-sync.md)**（执行同步前按需读取）。
 
 <!-- TRELLIS:START -->

@@ -105,8 +105,12 @@ python3 .trellis/scripts/redmine_sync.py update-tracking --project-id 8 --task-k
 
 ### 7.3 提交与代码链接规范
 
-- 尚未提交写“本地修改，尚无提交”；仅本地提交写“远端未确认”；确认远端分支或提交存在后才附 GitHub 链接。
-- GitHub 链接必须指向具体分支/提交中的文件路径：`https://github.com/OwerA2Z/content-hub/blob/<ref>/<file_path>`，不使用裸 `/commit/<sha>` 链接；commit SHA 用行内代码标注，不使用 `fixes/closes` 自动关单。
+- 尚未提交写“本地修改，尚无提交”；仅本地提交写“远端未确认”；确认远端分支或提交存在后才附代码库关联与文件链接。
+- **Commit Message 关联规范**：本项目已在 Redmine 关联 Git 代码库，已建单任务的业务提交统一在 commit message 中附 `refs #<issue_id>`（如 `refs #207`），由 Redmine 自动挂接到问题侧栏的「关联的版本」；**禁止使用 `fixes` / `closes` 自动关单**，也不改写已推送远端的历史提交。
+- **帖子内代码库引用**：交付跟帖同步使用 Redmine 原生版本库引用语法关联提交与关键文件（**不要放入反引号**，以便 Redmine 自动渲染可点击链接）：
+  - 提交关联：`commit:<sha>`（如 `commit:c8318d7f`）
+  - 文件关联：`source:<file_path>@<sha>`（如 `source:src/server/routes/channels.ts@c8318d7f`）
+- 如同时附 GitHub 链接，须指向具体分支/提交中的文件路径：`https://github.com/OwerA2Z/content-hub/blob/<ref>/<file_path>`，不使用裸 `/commit/<sha>` 链接。
 - 不擅自关闭或重开已关闭问题；独立新工作另建并关联。
 
 ## 8. 验证命令

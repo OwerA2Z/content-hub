@@ -261,9 +261,9 @@ def validate_text(text, secret):
         raise SyncError("正文包含认证信息，拒绝写入")
     if markdown_headings(text) != text:
         raise SyncError("本实例使用Markdown；请将h3.等Textile标题改为###等Markdown标题")
-    # 远端已验证的仓库URL可以含docs/；只拒绝URL外的本机路径。
+    # 远端已验证的仓库URL和Redmine版本库source:引用可以含docs/；只拒绝除此之外的本机路径。
     without_urls = re.sub(r"https://[^\s)\]>]+", "", text)
-    if re.search(r"/Users/|file://|\.trellis/|(?<![\w/])(?:hunter/)?docs/", without_urls):
+    if re.search(r"/Users/|file://|\.trellis/|(?<![\w/])(?<!source:)(?:hunter/)?docs/", without_urls):
         raise SyncError("正文含本地路径，请先改为经核验的远端引用")
     if re.search(r"(?i)(?:X-Redmine-API-Key|Authorization)\s*[:=]|(?:password|api_key)\s*=", text):
         raise SyncError("正文疑似含凭据，拒绝写入")

@@ -8,3 +8,4 @@ coverage/
 data/media/
 .trellis/workspace/
 .trellis/.runtime/
+.redmine-sync/

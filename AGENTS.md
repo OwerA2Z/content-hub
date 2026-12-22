@@ -1,3 +1,17 @@
+# Repository Guidelines
+
+## Redmine 留痕与 Wiki 同步（核心摘要）
+
+本仓库以 Redmine（`https://redmine.20180801.xyz/projects/publish_content`）为留痕与长期知识系统，**已获用户常驻授权自动写入**（预览脱敏通过后直接 `--apply` 并回读，不再逐次询问授权）：
+
+- **两个触发锚点**：① **需求定稿时**查重并在 `publish_content(8)` 建单/绑定（共享稳定 `task_key`）；② **阶段交付 / 验收收尾前**追加唯一业务跟帖并回读（普通问答、只读检查、治理维护不建单）。
+- **项目与默认负责人映射**：`publish_content`（项目 ID：`8`，名称「内容中心」，私有项目）；启用跟踪 `错误(1)` / `功能(2)` / `支持(3)`；默认负责人 `王浩(5)`。
+- **执行铁律**：
+  1. 统一调用 `.trellis/scripts/redmine_sync.py`（全局 `--repo` 如传入须放子命令之前），不临时拼 `urllib` 脚本；写后必回读（`inspect-issue --journal-formats --visible-event-keys`）。
+  2. 正文与跟帖用 Markdown（`###` 标题，禁 `h3.` Textile），不写入本地绝对路径、凭据、`event_key` 等同步元数据或 AI 留痕过程说明；不覆盖他人状态/负责人，不擅自关闭或重开已关闭问题。
+  3. 建单显式提供 `start_date`、`due_date`、`done_ratio`；脚本不支持状态流转时如实报告实际状态。代码引用须指向具体分支/提交文件路径（`https://github.com/OwerA2Z/content-hub/blob/<ref>/<file_path>`），不用裸 `/commit/<sha>`，commit SHA 用行内代码标注。
+- 完整命令、Wiki 分工、排版模板与失败恢复细则见 **[.trellis/redmine-sync.md](.trellis/redmine-sync.md)**（执行同步前按需读取）。
+
 <!-- TRELLIS:START -->
 # Trellis Instructions
 
